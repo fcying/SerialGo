@@ -11,8 +11,8 @@ import (
 
 func TestWindowStateStoreLoadsExplicitGeometry(t *testing.T) {
 	want := config.WindowSettings{
-		X: 720, Y: 169, Width: 1000, Height: 700,
-		PixelX: 1080, PixelY: 254, PixelWidth: 1500, PixelHeight: 1050,
+		X: -720, Y: 169, Width: 1000, Height: 700,
+		PixelX: -1080, PixelY: 254, PixelWidth: 1500, PixelHeight: 1050,
 		Maximized: true, PositionSet: true,
 	}
 	app := &internal.App{Settings: config.Settings{Window: want}}
@@ -35,6 +35,19 @@ func TestWindowStateStoreLoadsExplicitGeometry(t *testing.T) {
 	}
 }
 
+func TestWindowStateStoreLoadsExplicitMainOrigin(t *testing.T) {
+	geometry := config.WindowSettings{Width: 800, Height: 600, PixelWidth: 1200, PixelHeight: 900, PositionSet: true}
+	s := newController(&internal.App{Settings: config.Settings{Window: geometry}})
+	states, err := s.LoadWindowStates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := mygo.WindowState{Width: 800, Height: 600, PixelWidth: 1200, PixelHeight: 900}
+	if got := states[mainWindowStateKey]; got != want {
+		t.Fatalf("stored MyGo window state at the origin = %+v, want %+v", got, want)
+	}
+}
+
 func TestWindowStateStoreOmitsCenteredGeometry(t *testing.T) {
 	app := &internal.App{Settings: config.Settings{Window: config.WindowSettings{Width: 800, Height: 600}}}
 	s := newController(app)
@@ -44,6 +57,22 @@ func TestWindowStateStoreOmitsCenteredGeometry(t *testing.T) {
 	}
 	if len(states) != 0 {
 		t.Fatalf("centered window unexpectedly restored saved state: %+v", states)
+	}
+}
+
+func TestWindowOptionsIgnoreCoordinatesWithoutPositionSet(t *testing.T) {
+	geometry := config.WindowSettings{X: -720, Y: 169, Width: 1000, Height: 700, Maximized: true}
+	s := newController(&internal.App{Settings: config.Settings{Window: geometry}})
+	states, err := s.LoadWindowStates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := states[mainWindowStateKey]; ok {
+		t.Fatalf("coordinates without PositionSet unexpectedly restored saved state: %+v", states)
+	}
+	opts := windowOptions(geometry)
+	if opts.X != 0 || opts.Y != 0 || opts.Position != nil || opts.Width != geometry.Width || opts.Height != geometry.Height || !opts.Maximized {
+		t.Fatalf("window with unset position lost its centered size or maximized state: %+v", opts)
 	}
 }
 
@@ -81,6 +110,41 @@ func TestWindowStateStoreKeepsUnsetPositionCentered(t *testing.T) {
 	s.persistWindowGeometry()
 	if app.Settings.Window != initial || app.SettingsDirty || app.SettingsRevision != 0 {
 		t.Fatalf("unchanged centered window was persisted as an explicit position: settings=%+v dirty=%v revision=%d", app.Settings.Window, app.SettingsDirty, app.SettingsRevision)
+	}
+}
+
+func TestCurveWindowStateRestoreRequiresCompleteSize(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		width, height int
+		wantWidth     int
+		wantHeight    int
+		wantRestore   bool
+	}{
+		{name: "missing width", height: 650, wantWidth: 1040, wantHeight: 650},
+		{name: "missing height", width: 900, wantWidth: 900, wantHeight: 600},
+		{name: "below minimum", width: 400, height: 200, wantWidth: curveWindowMinWidth, wantHeight: curveWindowMinHeight, wantRestore: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			geometry := config.WindowSettings{X: -900, Y: 0, Width: tt.width, Height: tt.height, Maximized: true, PositionSet: true}
+			s := newController(&internal.App{Settings: config.Settings{CurveWindow: geometry}})
+			width, height := curveWindowSize(tt.width, tt.height)
+			if width != tt.wantWidth || height != tt.wantHeight {
+				t.Fatalf("plot startup size = %dx%d, want %dx%d", width, height, tt.wantWidth, tt.wantHeight)
+			}
+			states, err := s.LoadWindowStates()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := states[curveWindowStateKey]
+			if ok != tt.wantRestore {
+				t.Fatalf("plot state presence = %v, want %v (state = %+v)", ok, tt.wantRestore, got)
+			}
+			want := mygo.WindowState{X: geometry.X, Width: tt.wantWidth, Height: tt.wantHeight, Maximized: true}
+			if ok && got != want {
+				t.Fatalf("restored plot state = %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 

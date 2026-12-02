@@ -91,6 +91,7 @@ func Run(app *internal.App, title string) error {
 	}
 	return shutdownErr
 }
+
 func normalizeWindowGeometry(geometry config.WindowSettings) config.WindowSettings {
 	if !geometry.PositionSet {
 		geometry.X, geometry.Y = 0, 0
@@ -102,12 +103,10 @@ func normalizeWindowGeometry(geometry config.WindowSettings) config.WindowSettin
 
 func windowOptions(geometry config.WindowSettings) mygo.WindowOptions {
 	geometry = normalizeWindowGeometry(geometry)
-	x, y := 0, 0
-	if geometry.PositionSet {
-		x, y = geometry.X, geometry.Y
-	}
+	// StateKey restores saved positions (including 0, 0) with display and DPI
+	// handling. X and Y keep the existing fallback when no state is applied.
 	return mygo.WindowOptions{
-		X: x, Y: y, Width: geometry.Width, Height: geometry.Height,
+		X: geometry.X, Y: geometry.Y, Width: geometry.Width, Height: geometry.Height,
 		MinWidth: minWindowWidth, MinHeight: minWindowHeight,
 		Maximized: geometry.Maximized, StateKey: mainWindowStateKey,
 	}
@@ -124,6 +123,8 @@ func updateWindowGeometry(geometry *config.WindowSettings, bounds mygo.Rectangle
 }
 
 func (s *controller) bindWindowGeometry() {
+	// MyGo's initial snapshot of a centered window does not by itself make
+	// the position explicit in config. Keep observing geometry events.
 	s.window.OnMove(s.captureWindowGeometry)
 	s.window.OnResize(s.captureWindowGeometry)
 	s.window.OnMaximize(s.captureWindowGeometry)

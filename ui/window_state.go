@@ -13,17 +13,16 @@ const (
 func (s *controller) LoadWindowStates() (map[string]mygo.WindowState, error) {
 	curve := s.settings.CurveWindow
 	hasCurveState := curve.PositionSet && curve.Width > 0 && curve.Height > 0
-	main := normalizeWindowGeometry(s.settings.Window)
+	main := s.settings.Window
 	if !main.PositionSet && !hasCurveState {
 		return nil, nil
 	}
 	states := make(map[string]mygo.WindowState, 2)
 	if main.PositionSet {
-		states[mainWindowStateKey] = windowStateFromGeometry(main)
+		states[mainWindowStateKey] = windowStateFromGeometry(normalizeWindowGeometry(main))
 	}
 	if hasCurveState {
-		curve.Width = max(curve.Width, curveWindowMinWidth)
-		curve.Height = max(curve.Height, curveWindowMinHeight)
+		curve.Width, curve.Height = curveWindowSize(curve.Width, curve.Height)
 		states[curveWindowStateKey] = windowStateFromGeometry(curve)
 	}
 	return states, nil
@@ -39,15 +38,21 @@ func windowStateFromGeometry(geometry config.WindowSettings) mygo.WindowState {
 	}
 }
 
+func windowGeometryFromState(state mygo.WindowState) config.WindowSettings {
+	return config.WindowSettings{
+		X: state.X, Y: state.Y, Width: state.Width, Height: state.Height,
+		PixelX: state.PixelX, PixelY: state.PixelY, PixelWidth: state.PixelWidth, PixelHeight: state.PixelHeight,
+		Maximized: state.Maximized, PositionSet: true,
+	}
+}
+
 func (s *controller) SaveWindowStates(states map[string]mygo.WindowState) error {
+	// Closing the plot can also supply a snapshot of the still-open main
+	// window. Apply the main state only after Run returns.
 	s.windowState, s.hasWindowState = states[mainWindowStateKey]
 	state, ok := states[curveWindowStateKey]
 	if ok && state.Width > 0 && state.Height > 0 {
-		s.app.SetCurveWindowGeometry(config.WindowSettings{
-			X: state.X, Y: state.Y, Width: state.Width, Height: state.Height,
-			PixelX: state.PixelX, PixelY: state.PixelY, PixelWidth: state.PixelWidth, PixelHeight: state.PixelHeight,
-			Maximized: state.Maximized, PositionSet: true,
-		})
+		s.app.SetCurveWindowGeometry(windowGeometryFromState(state))
 	}
 	return nil
 }
@@ -57,12 +62,9 @@ func (s *controller) syncWindowState() {
 		return
 	}
 	state := s.windowState
-	s.windowGeometry.Maximized = state.Maximized
 	if !s.windowGeometry.PositionSet || state.Width <= 0 || state.Height <= 0 {
+		s.windowGeometry.Maximized = state.Maximized
 		return
 	}
-	s.windowGeometry.X, s.windowGeometry.Y = state.X, state.Y
-	s.windowGeometry.Width, s.windowGeometry.Height = state.Width, state.Height
-	s.windowGeometry.PixelX, s.windowGeometry.PixelY = state.PixelX, state.PixelY
-	s.windowGeometry.PixelWidth, s.windowGeometry.PixelHeight = state.PixelWidth, state.PixelHeight
+	s.windowGeometry = windowGeometryFromState(state)
 }

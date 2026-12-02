@@ -429,6 +429,42 @@ func TestUnchangedClearAndPortSettingsDoNotWrite(t *testing.T) {
 	}
 }
 
+func TestSettingsSaveReplacesAndClosesIdentity(t *testing.T) {
+	dir := t.TempDir()
+	var files []*os.File
+	t.Cleanup(func() {
+		for _, file := range files {
+			_ = file.Close()
+		}
+	})
+	store := &testSettingsStore{save: func(_ string, _ config.Settings) (*os.File, error) {
+		file, err := os.CreateTemp(dir, "saved-")
+		if err == nil {
+			files = append(files, file)
+		}
+		return file, err
+	}}
+	s := &App{SettingsPath: filepath.Join(dir, "config.toml"), settingsStore: store, closed: make(chan struct{})}
+	for _, text := range []string{"first", "second"} {
+		draftSettings(s, text)
+		if err := s.FlushSettings(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := files[0].Stat(); err == nil {
+		t.Fatalf("first saved identity remains open: %v", err)
+	}
+	if _, err := files[1].Stat(); err != nil {
+		t.Fatalf("latest saved identity is not retained: %v", err)
+	}
+	if err := s.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files[1].Stat(); err == nil {
+		t.Fatalf("latest saved identity remains open after shutdown: %v", err)
+	}
+}
+
 func TestShutdownDrainsSettingsBeforeClosingStore(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	started := make(chan string, 2)

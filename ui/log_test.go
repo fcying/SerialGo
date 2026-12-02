@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -440,6 +441,150 @@ func TestReceiveLogAutoScrollWaitsForSelectionToClear(t *testing.T) {
 	tt.Command("copy")
 	if got := tt.Clipboard(); got != "no selection" {
 		t.Fatalf("copy command copied without a selection: %q", got)
+	}
+}
+
+func TestReceiveLogAutoScrollWaitsForScrollbarRelease(t *testing.T) {
+	s := newController(&internal.App{Settings: config.Settings{Language: "en"}})
+	s.configureLog()
+	l := &s.log
+	l.append([]internal.Event{{Data: []byte(strings.Repeat("received line\n", 120))}})
+	tt := gui.NewTester(s.receivePane, 400, 160)
+	box, found := tt.Find("Receive log")
+	if !found || l.view.ScrollY() != receiveMaxY(l) || receiveMaxY(l) <= 0 {
+		t.Fatal("test needs a scrollable receive log following the latest data")
+	}
+	x, y := box.X+box.W-2, box.Y+box.H/3
+	tt.Press(x, y) // Jump to the track position and keep the thumb grabbed.
+	before := l.view.ScrollY()
+	if before <= 0 || before >= receiveMaxY(l) || l.hasSelection() {
+		t.Fatalf("scrollbar press didn't move to history without selecting text: Y=%g", before)
+	}
+	l.append([]internal.Event{{Data: []byte(strings.Repeat("new data\n", 40))}})
+	tt.Frame()
+	if got := l.view.ScrollY(); !l.scrollToEnd || got < before-2 || got > before+2 {
+		t.Fatalf("incoming data interrupted the scrollbar press: before=%g after=%g pending=%v", before, got, l.scrollToEnd)
+	}
+	tt.Release(x, y)
+	tt.Frame()
+	if l.scrollToEnd || l.hasSelection() || l.view.ScrollY() != receiveMaxY(l) {
+		t.Fatalf("follow didn't resume on scrollbar release: Y=%g MaxY=%g pending=%v", l.view.ScrollY(), receiveMaxY(l), l.scrollToEnd)
+	}
+}
+
+func TestReceiveLogReformatKeepsOldSelectionFromBlockingFollow(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		name := "identical text"
+		if changed {
+			name = "unchanged suffix"
+		}
+		t.Run(name, func(t *testing.T) {
+			s := newController(&internal.App{Settings: config.Settings{Language: "en", DisplayBufferLimit: 200_000}})
+			s.configureLog()
+			l := &s.log
+			const first = "first line\n"
+			const selected = "unchanged line"
+			text := first + strings.Repeat(selected+"\n", 120)
+			l.append([]internal.Event{{Data: []byte(text)}})
+			tt := gui.NewTester(s.receivePane, 400, 160)
+			l.view.Select(len(first), len(first)+len(selected))
+			tt.Frame()
+			if !l.hasSelection() || l.view.ScrollY() >= receiveMaxY(l) {
+				t.Fatal("test needs a historical selection before the reformat")
+			}
+			if changed {
+				s.settings.ShowSent = true
+				text = "RX < " + text
+			} else {
+				s.settings.DisplayBufferLimit = 500_000 // Rebuild without evicting anything.
+			}
+			s.configureLog()
+			tt.Frame()
+			if l.text.String() != text {
+				t.Fatal("reformat did not produce the expected log")
+			}
+			if l.hasSelection() || l.scrollToEnd || l.view.ScrollY() != receiveMaxY(l) {
+				t.Fatalf("reformat left a selection blocking follow: Y=%g MaxY=%g pending=%v", l.view.ScrollY(), receiveMaxY(l), l.scrollToEnd)
+			}
+		})
+	}
+}
+
+func TestReceiveLogReformatEmpty(t *testing.T) {
+	for _, disabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("auto scroll disabled=%t", disabled), func(t *testing.T) {
+			s := newController(&internal.App{Settings: config.Settings{Language: "en"}})
+			s.configureLog()
+			l := &s.log
+			l.append([]internal.Event{{Data: []byte(strings.Repeat("line\n", 120))}})
+			tt := gui.NewTester(s.receivePane, 400, 160)
+			l.view.Select(0, 4)
+			tt.Frame()
+			s.autoScroll = !disabled
+			s.autoScrollChanged()
+			l.clear()
+			tt.Frame()
+			l.rebuild()
+			tt.Frame()
+			if l.text.String() != "" || l.hasSelection() || l.view.ScrollY() != 0 {
+				t.Fatalf("empty reformat retained text, selection or scroll: text=%q Y=%g", l.text.String(), l.view.ScrollY())
+			}
+			l.append([]internal.Event{{Data: []byte(strings.Repeat("new\n", 120))}})
+			tt.Frame()
+			if disabled && l.view.ScrollY() != 0 {
+				t.Fatalf("disabled follow jumped after clearing: Y=%g", l.view.ScrollY())
+			}
+			if !disabled && l.view.ScrollY() != receiveMaxY(l) {
+				t.Fatalf("follow did not resume after clearing: Y=%g MaxY=%g", l.view.ScrollY(), receiveMaxY(l))
+			}
+		})
+	}
+}
+
+func TestReceiveLogReformatUTF8WithAutoScrollDisabled(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("changed=%t", changed), func(t *testing.T) {
+			s := newController(&internal.App{Settings: config.Settings{Language: "en", Encoding: "UTF-8", DisplayBufferLimit: 200_000}})
+			s.configureLog()
+			l := &s.log
+			const line = "多字节🙂 数据\n"
+			text := strings.Repeat(line, 120)
+			l.append([]internal.Event{{Data: []byte(text)}})
+			tt := gui.NewTester(s.receivePane, 400, 160)
+			s.autoScroll = false
+			s.autoScrollChanged()
+			l.view.Select(10*len(line), 11*len(line)-1)
+			tt.Frame()
+			l.view.SetScrollY(receiveMaxY(l) / 3)
+			tt.Frame()
+			before := l.view.ScrollY()
+			if !l.hasSelection() || before <= 0 || before >= receiveMaxY(l) {
+				t.Fatal("test needs a selected UTF-8 line and a historical viewport")
+			}
+			if changed {
+				s.settings.ShowSent = true
+				text = "RX < " + text
+			} else {
+				s.settings.DisplayBufferLimit = 500_000
+			}
+			s.configureLog()
+			for range 3 {
+				tt.Frame()
+			}
+			if l.text.String() != text || l.hasSelection() || l.scrollToEnd {
+				t.Fatal("reformat changed UTF-8 text or left selection/follow active")
+			}
+			l.append([]internal.Event{{Data: []byte("追加🙂\n")}})
+			for range 3 {
+				tt.Frame()
+			}
+			if got := l.view.ScrollY(); got < before-2 || got > before+2 || got >= receiveMaxY(l) {
+				t.Fatalf("disabled follow moved after reformat: before=%g after=%g MaxY=%g", before, got, receiveMaxY(l))
+			}
+			if !strings.HasSuffix(l.text.String(), "追加🙂\n") {
+				t.Fatal("UTF-8 data after reformat was not displayed")
+			}
+		})
 	}
 }
 

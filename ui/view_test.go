@@ -370,6 +370,16 @@ func TestSendAreaResizePreservesDraftAndVisibleActions(t *testing.T) {
 			if after.H < before.H+59 || after.H > before.H+61 {
 				t.Fatalf("dragging 60px did not resize input by 60px: before=%+v after=%+v", before, after)
 			}
+			// An adjusted divider keeps its percentage as the window height
+			// changes, whereas its double-click reset restores the compact send area.
+			const extraHeight = 100
+			tt.SetSize(800, height+extraHeight)
+			resized, found := tt.Find("Send panel")
+			wantHeight := (minSendWorkspaceHeight + 60) * float32(height+extraHeight-27) / float32(height-27)
+			if !found || resized.H < wantHeight-1 || resized.H > wantHeight+1 {
+				t.Fatalf("resizing the window lost the adjusted split: panel=%+v want height=%g", resized, wantHeight)
+			}
+			tt.SetSize(800, height)
 			receive, _ = tt.Find("Receive log")
 			y = receive.Y + receive.H + 0.5
 			tt.Press(x, y)
@@ -381,6 +391,15 @@ func TestSendAreaResizePreservesDraftAndVisibleActions(t *testing.T) {
 			panel, panelFound := tt.Find("Send panel")
 			if !inputFound || input.H < 40 || !actionsFound || !panelFound || actions.X < input.X+input.W-1 || actions.Y < panel.Y || actions.Y+actions.H > panel.Y+panel.H {
 				t.Fatalf("resizing hid or misplaced the input or action column: input=%+v actions=%+v panel=%+v", input, actions, panel)
+			}
+			tt.Advance(time.Second) // Don't count the end of the last drag as a click.
+			receive, _ = tt.Find("Receive log")
+			y = receive.Y + receive.H + 0.5
+			tt.ClickAt(x, y)
+			tt.ClickAt(x, y)
+			reset, found := tt.Find("Send area")
+			if !found || reset.H < before.H-1 || reset.H > before.H+1 {
+				t.Fatalf("double click did not restore the compact send area: before=%+v reset=%+v", before, reset)
 			}
 			if s.settings.SendText != "draft\nsecond line" {
 				t.Fatal("resizing changed the send draft")

@@ -417,9 +417,15 @@ func TestCurveDeleteIconConfirmsAndPreservesLastChannel(t *testing.T) {
 			if len(app.Settings.CurveProfiles[0].Channels) != 1 || app.Settings.CurveProfiles[0].Channels[0].Name != "VBAT" {
 				t.Fatal("confirmed icon action removed the wrong channel")
 			}
-			last, found := tt.AccessByRole(gui.RoleButton, s.tr("删除曲线 VBAT", "Delete curve VBAT"))
-			if !found || !last.Disabled {
-				t.Fatal("last remaining curve must not be deletable")
+			lastLabel := s.tr("删除曲线 VBAT", "Delete curve VBAT")
+			last, found := tt.AccessByRole(gui.RoleButton, lastLabel)
+			if !found || !last.Disabled || last.Description != lastLabel {
+				t.Fatalf("last curve's delete button must be disabled but still described: %+v", last)
+			}
+			tt.Move(last.Bounds.X+last.Bounds.W/2, last.Bounds.Y+last.Bounds.H/2)
+			tt.Advance(time.Second)
+			if _, shown := tt.AccessByRole(gui.RoleTooltip, ""); shown {
+				t.Fatal("last curve's disabled delete button showed a tooltip")
 			}
 		})
 	}

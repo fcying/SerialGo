@@ -137,6 +137,24 @@ func TestPortPickerRefreshesChoicesOncePerOpening(t *testing.T) {
 	if refreshes != 5 {
 		t.Fatalf("empty discovery or closing repeated enumeration; got %d refreshes", refreshes)
 	}
+
+	// The locked selector still shows the full port label without opening.
+	tt.Move(399, 299)
+	s.app.PortBusy = true
+	tt.Frame()
+	locked := portPickerTrigger(t, tt)
+	if !locked.Disabled || locked.Expanded {
+		t.Fatalf("locked port picker must be disabled and closed: %+v", locked)
+	}
+	tt.Move(locked.Bounds.X+locked.Bounds.W/2, locked.Bounds.Y+locked.Bounds.H/2)
+	tt.Advance(time.Second)
+	if _, shown := tt.AccessByRole(gui.RoleTooltip, "COM77 Hot-plugged adapter"); !shown {
+		t.Fatal("locked port picker did not show the full port label")
+	}
+	clickPortPickerTrigger(t, tt)
+	if portPickerTrigger(t, tt).Expanded || refreshes != 5 {
+		t.Fatalf("locked picker opened or enumerated after a click; refreshes=%d", refreshes)
+	}
 }
 
 func TestPortPickerKeyboardExpansionRefreshesChoices(t *testing.T) {

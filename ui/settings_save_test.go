@@ -16,11 +16,11 @@ type settingsTestView struct{ callbacks chan func() }
 func (v *settingsTestView) Dispatch(fn func())            { v.callbacks <- fn }
 func (v *settingsTestView) AppendEvents([]internal.Event) {}
 
-// UI tests exercise real writes to their own temporary configuration paths.
+// UI tests exercise real writes; file identity protection is tested separately.
 type settingsTestStore struct{}
 
 func (settingsTestStore) SaveWithIdentity(path string, settings config.Settings) (*os.File, error) {
-	return config.SaveWithIdentity(path, settings)
+	return nil, config.Save(path, settings)
 }
 
 func (settingsTestStore) OutputIdentity() (os.FileInfo, os.FileInfo, string, error) {
@@ -47,11 +47,18 @@ func settingsSaveFixture(t *testing.T, path string) (*controller, <-chan func())
 
 func completeSettingsSave(t *testing.T, s *controller, notified <-chan func()) {
 	t.Helper()
-	select {
-	case fn := <-notified:
-		fn()
-	case <-time.After(5 * time.Second):
-		t.Fatal("settings writer did not complete")
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case fn := <-notified:
+			fn()
+			if !s.app.SettingsDirty {
+				return
+			}
+		case <-timer.C:
+			t.Fatalf("settings writer did not complete revision %d: status=%+v dirty=%t", s.app.SettingsRevision, s.app.Status, s.app.SettingsDirty)
+		}
 	}
 }
 

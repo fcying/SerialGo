@@ -27,6 +27,16 @@ func (s *controller) toolsMenu(c *ui.Context) {
 	})
 }
 
+func curveWindowSize(width, height int) (int, int) {
+	if width <= 0 {
+		width = 1040
+	}
+	if height <= 0 {
+		height = 600
+	}
+	return max(width, curveWindowMinWidth), max(height, curveWindowMinHeight)
+}
+
 func (s *controller) openSerialCurve() {
 	if s.curveWindow != nil {
 		if s.curveWindow.IsMinimized() {
@@ -36,16 +46,10 @@ func (s *controller) openSerialCurve() {
 		return
 	}
 	s.curve = newCurveViewState(s.settings)
-	width, height := s.settings.CurveWindow.Width, s.settings.CurveWindow.Height
-	if width <= 0 {
-		width = 1040
-	}
-	if height <= 0 {
-		height = 600
-	}
+	width, height := curveWindowSize(s.settings.CurveWindow.Width, s.settings.CurveWindow.Height)
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title: s.serialCurveTitle(), Parent: s.window,
-		Width: max(width, curveWindowMinWidth), Height: max(height, curveWindowMinHeight),
+		Width: width, Height: height,
 		MinWidth: curveWindowMinWidth, MinHeight: curveWindowMinHeight, StateKey: curveWindowStateKey,
 		Content: ui.View(s.serialCurveView),
 	})
