@@ -46,6 +46,9 @@ const (
 	minReceiveHeight                       = 100
 	// One send-header row, the editor/actions, spacing, padding, and borders.
 	minSendWorkspaceHeight = 90
+	desktopPadding         = 2
+	statusBarHeight        = 20
+	splitDividerSize       = 1 // MyGo's default divider, in DIPs.
 	minWindowWidth         = 800
 	minWindowHeight        = 420
 )
@@ -53,8 +56,10 @@ const (
 func (s *controller) view(c *ui.Context) {
 	c.SetTheme(lightTheme)
 	width, height := c.Size()
-	// Exclude the footer, outer padding/gap, and divider from the pane budget.
-	available := max(height-27, minReceiveHeight+minSendWorkspaceHeight)
+	// Keep the adjusted split proportional on resize. SplitSecond in DIPs
+	// would instead keep the send workspace at a fixed height after a drag.
+	// In percent mode, the default still leaves exactly the minimum below.
+	available := max(height-2*desktopPadding-compactGap-statusBarHeight-splitDividerSize, minReceiveHeight+minSendWorkspaceHeight)
 	defaultShare := (available - minSendWorkspaceHeight) / available * 100
 	if !s.receiveSplitAdjusted {
 		s.receiveSplit = defaultShare
@@ -63,11 +68,13 @@ func (s *controller) view(c *ui.Context) {
 	connectionWidth := s.connectionRowContentWidth(c) + panelChromeWidth
 	receiveOptionsWidth := s.receiveOptionsPanelWidth(c)
 	fileWidth := float32(184)
-	ui.Column(c.Key("desktop")).Fill().Padding(2).Gap(compactGap).Background(c.Theme().Background).Children(func() {
+	ui.Column(c.Key("desktop")).Fill().Padding(desktopPadding).Gap(compactGap).Background(c.Theme().Background).Children(func() {
 		split := ui.SplitVerticalPercent(c.Key("receive-send-split"), &share, func() {
 			if s.settings.ShowPresets {
-				splitWidth := max(width-4, presetPaneMinWidth+1)
-				maxReceiveShare := (splitWidth - 1 - presetPaneMinWidth) * 100 / (splitWidth - 1)
+				// A passive resize only caps the displayed share. A drag or reset
+				// is saved at the current width's cap, unlike SplitLimits' reset.
+				splitWidth := max(width-2*desktopPadding, presetPaneMinWidth+splitDividerSize)
+				maxReceiveShare := (splitWidth - splitDividerSize - presetPaneMinWidth) * 100 / (splitWidth - splitDividerSize)
 				presetShare := min(s.presetSplit, maxReceiveShare)
 				presetLayout := ui.SplitPercent(c.Key("split"), &presetShare, func() { s.receivePane(c) }, func() { s.presetPane(c) }).Fill().MinHeight(100).SplitReset(presetReceiveShare)
 				if presetLayout.Changed() {
@@ -85,7 +92,7 @@ func (s *controller) view(c *ui.Context) {
 					s.sendPanel(c)
 				})
 			})
-		}).FillWidth().Grow(1).MinHeight(minReceiveHeight + minSendWorkspaceHeight + 1).SplitReset(defaultShare).Label(s.tr("调整接收和发送区域", "Resize receive and send areas"))
+		}).FillWidth().Grow(1).MinHeight(minReceiveHeight + minSendWorkspaceHeight + splitDividerSize).SplitReset(defaultShare).Label(s.tr("调整接收和发送区域", "Resize receive and send areas"))
 		if split.Changed() {
 			s.receiveSplit = share
 			s.receiveSplitAdjusted = true
@@ -162,7 +169,8 @@ func (s *controller) receivePane(c *ui.Context) {
 	if !l.scrollToEnd {
 		return
 	}
-	// Follow only after the selection and any active gesture are cleared.
+	// Selecting only tracks Selectable text, not the code editor's pointer
+	// gestures. Keep follow pending during both text and scrollbar presses.
 	// Remote buffer edits preserve the viewport independently of the caret.
 	button, pressed := area.PressedButton()
 	if pressed && button == 0 {
@@ -507,7 +515,7 @@ func (s *controller) statusBar(c *ui.Context) {
 	if s.app.StatusError {
 		color = c.Theme().Danger
 	}
-	ui.Row(c.Key("status-bar")).FillWidth().Shrink(0).Height(20).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("status-bar")).FillWidth().Shrink(0).Height(statusBarHeight).AlignItems(ui.Center).Children(func() {
 		statusCell(c, "tx-count", fmt.Sprintf("S: %d", s.app.Tx))
 		ui.Text(c.Key("tx-rx-separator"), "|").TextColor(c.Theme().TextMuted).Shrink(0)
 		statusCell(c, "rx-count", fmt.Sprintf("R: %d", s.app.Rx))

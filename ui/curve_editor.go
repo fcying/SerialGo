@@ -320,14 +320,20 @@ func (s *controller) curveChannelCard(c *ui.Context, index int) {
 		ui.Button(c.Key("edit"), "").Size(controlHeight, controlHeight).Shrink(0).Padding(0).Label(editLabel).Tooltip(editLabel).OnClick(func() { s.openCurveRuleEditor(index) }).Children(func() {
 			ui.Icon(c, curveEditIcon).Size(16, 16)
 		})
-		ui.Button(c.Key("delete"), "").Size(controlHeight, controlHeight).Shrink(0).Padding(0).Label(deleteLabel).Tooltip(deleteLabel).Disabled(len(v.draft.channels) <= 1).OnClick(func() {
+		canDelete := len(v.draft.channels) > 1
+		deleteButton := ui.Button(c.Key("delete"), "").Size(controlHeight, controlHeight).Shrink(0).Padding(0).
+			Label(deleteLabel).Description(deleteLabel).Disabled(!canDelete).OnClick(func() {
 			v.confirmText = localizedText{zh: "删除曲线 " + name + "?", en: "Delete curve " + name + "?"}
 			v.confirmAction = func() {
 				v.draft.channels = slices.Delete(v.draft.channels, index, index+1)
 				s.curveChanged()
 			}
 			v.confirmOpen = true
-		}).Children(func() {
+		})
+		if canDelete {
+			deleteButton.Tooltip(deleteLabel)
+		}
+		deleteButton.Children(func() {
 			ui.Icon(c, curveDeleteIcon).Size(16, 16)
 		})
 	})

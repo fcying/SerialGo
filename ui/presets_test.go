@@ -44,6 +44,9 @@ func TestPresetAddDeleteKeepsRemainingDataAndEmptyList(t *testing.T) {
 		if err := tt.Click("Confirm preset deletion"); err != nil {
 			t.Fatal(err)
 		}
+		if len(s.settings.Presets) != remaining {
+			t.Fatalf("confirmed deletion did not update presets: %+v", s.settings.Presets)
+		}
 		completeSettingsSave(t, s, notified)
 		stored = readSavedSettings(t, path)
 		if len(stored.Presets) != remaining {
@@ -90,6 +93,10 @@ func TestPresetRowsStayTwoLinesAtMinimumPaneWidth(t *testing.T) {
 			s.configureLog()
 			tt := gui.NewTester(s.view, 800, 600)
 			type box struct{ x, y, w, h float32 }
+			receive, found := tt.Find(s.tr("接收窗口", "Receive log"))
+			if !found || receive.W < 354 || receive.W > 356 {
+				t.Fatalf("preset divider did not reserve 440 DIPs at the 800 DIP window minimum: receive=%+v", receive)
+			}
 			find := func(label string) box {
 				t.Helper()
 				bounds, ok := tt.Find(label)
@@ -134,4 +141,38 @@ func TestPresetRowsStayTwoLinesAtMinimumPaneWidth(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPresetSplitRestoresShareAfterWindowResize(t *testing.T) {
+	s := newController(&internal.App{Settings: config.Settings{Language: "en", ShowPresets: true}})
+	s.configureLog()
+	const wide, height = 1280, 600
+	tt := gui.NewTester(s.view, wide, height)
+	width := func(want float32) gui.Rect {
+		t.Helper()
+		box, found := tt.Find("Receive log")
+		if !found || box.W < want-1 || box.W > want+1 {
+			t.Fatalf("receive width=%g, want %g (found=%v)", box.W, want, found)
+		}
+		return box
+	}
+	box := width(1275 * 0.45)
+	x, y := box.X+box.W+0.5, box.Y+box.H/2
+	tt.Press(x, y)
+	tt.Move(x+200, y)
+	tt.Release(x+200, y)
+	width(1275*0.45 + 200)
+	tt.SetSize(minWindowWidth, height)
+	box = width(355)
+	tt.SetSize(wide, height)
+	width(1275*0.45 + 200)
+
+	// Reset at the narrow width commits the capped share. Merely resizing
+	// to the same narrow width above must not commit it.
+	tt.SetSize(minWindowWidth, height)
+	x, y = box.X+box.W+0.5, box.Y+box.H/2
+	tt.ClickAt(x, y)
+	tt.ClickAt(x, y)
+	tt.SetSize(wide, height)
+	width(1275 * 355.0 / 795)
 }

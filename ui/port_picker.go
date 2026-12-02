@@ -3,8 +3,7 @@ package ui
 import "github.com/egoist/mygo/ui"
 
 func (s *controller) portPicker(c *ui.Context, refresh func()) {
-	// Keep the hover anchor enabled while the selector is locked.
-	ui.Row(c.Key("port-tooltip")).Width(0).MinWidth(0).Grow(1).Tooltip(s.app.PortChoice).Children(func() {
+	ui.Row(c.Key("port-tooltip")).Width(0).MinWidth(0).Grow(1).Children(func() {
 		connected := s.app.Connected() || s.app.PortBusy && !s.app.RefreshingPorts
 		sel := ui.SelectBaseOpen(c, &s.app.PortChoice, &s.portMenuOpen)
 		if connected {

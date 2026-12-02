@@ -113,7 +113,17 @@ func (l *receiveLog) rebuild() {
 			l.render(&out, block.pop())
 		}
 	}
-	l.text.Reset(text.String())
+	// Reset in MyGo v0.11 treats this as a file reload, retaining selections
+	// on matching lines. Reformatting the log must invalidate old selections
+	// so they don't block follow, unlike incremental appends and eviction.
+	end, version := text.Len(), l.text.Version()
+	l.text.EditRemote(editor.Edit{End: l.text.Len(), Text: text.String()})
+	if end != 0 && l.text.Version() == version {
+		// An identical replacement is a no-op. Collapse the old selection
+		// without revealing it; the pending follow below controls that.
+		l.view.Select(end, end)
+		l.view.SetScrollY(l.view.ScrollY())
+	}
 	l.scrollToEnd = !l.autoScrollDisabled
 }
 
